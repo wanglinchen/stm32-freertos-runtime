@@ -1,0 +1,33 @@
+# 自动生成，勿手改。刷新：python3 scripts/build/build.py update
+PROJECT_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
+BUILD_VARIANT ?= userdebug
+.DEFAULT_GOAL := all
+# PROJECT_ROOT 归一化、BUILD_DIR/TARGET_DIR、PATH/TMP 统一由 toolchain.make 给出
+include $(PROJECT_ROOT)/toolchain.make
+-include $(PROJECT_ROOT)/out/$(BUILD_VARIANT)/.config
+
+INCLUDE_DIRS :=
+INCLUDE_DIRS += $(PROJECT_ROOT)/osl/core/inc
+INCLUDE_DIRS += $(PROJECT_ROOT)/osl/panic/inc
+INCLUDE_DIRS += $(PROJECT_ROOT)/osl/vendor/freertos/inc
+INCLUDE_DIRS += $(PROJECT_ROOT)/osl/vendor/freertos/inc/portable/GCC/ARM_CM4F
+INCLUDE_DIRS += $(PROJECT_ROOT)/hal/arch/inc
+INCLUDE_DIRS += $(PROJECT_ROOT)/hal/chip/register/inc
+INCLUDE_DIRS += $(PROJECT_ROOT)/hal/periph/inc
+INCLUDE_DIRS += $(PROJECT_ROOT)/bsl
+INCLUDE_DIRS += $(PROJECT_ROOT)/apl/main
+INCLUDES := $(addprefix -I,$(INCLUDE_DIRS))
+
+FLAG_DEPS := $(wildcard $(PROJECT_ROOT)/toolchain.make) $(wildcard $(PROJECT_ROOT)/out/$(BUILD_VARIANT)/.config)
+
+LOCAL_OBJS :=
+
+.PHONY: all clean subdirs
+
+all: subdirs
+
+subdirs:
+	@$(MAKE) --no-print-directory -C $(PROJECT_ROOT)/osl/panic/src all
+
+clean:
+	@$(PYTHON_RM) "$(BUILD_DIR)/osl/panic"

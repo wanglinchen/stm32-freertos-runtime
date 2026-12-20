@@ -1,20 +1,26 @@
-/* STM32F429IGT6 runtime 链接脚本
- * 运行位置：app 区 0x08010000 + 128 字节升级包头 = 0x08010080
- *   长度 = 832 KB - 128 B = 0xCFF80
- * RAM  : 0x20000000 起 128 KB（SRAM1+SRAM2，不含 CCM）
+/* STM32F429IGT6 runtime 链接脚本（A/B 双槽通用）
  *
- * 注意：ORIGIN 必须 128 字节对齐（SCB->VTOR 要求 bits[6:0] 为 0），
- *       且必须与 bsl/bsl_board.h 的 BSL_VTOR_BASE 一致。
+ * 槽起始与长度由构建时传入（runtime/Makefile 的 SLOT 变量转成 --defsym）：
+ *   SLOT=a  __slot_origin=0x08020080  __slot_len=0x5FF80   （384 KB 槽，扇区 5-7）
+ *   SLOT=b  __slot_origin=0x08080080  __slot_len=0x7FF80   （512 KB 槽，扇区 8-11）
+ * 两边都已含 128 字节升级包头的偏移。
+ * 未传 defsym 时退回 A 槽，保证直接调 gcc 也能链出来。
+ *
+ * 注意：ORIGIN 必须 128 字节对齐（SCB->VTOR 要求 bits[6:0] 为 0）；
+ *       代码不再写死 VTOR，而是取 __rom_start，换槽构建无需改源码。
  */
 ENTRY(Reset_Handler)
 
 MEMORY
 {
-  FLASH (rx)  : ORIGIN = 0x08010080, LENGTH = 0xCFF80
+  FLASH (rx)  : ORIGIN = DEFINED(__slot_origin) ? __slot_origin : 0x08020080,
+                LENGTH = DEFINED(__slot_len) ? __slot_len : 0x5FF80
   RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 128K
 }
 
 _estack = ORIGIN(RAM) + LENGTH(RAM);
+/* system_stm32f4xx.c 用它写 SCB->VTOR；ORIGIN 已含 128 B 头偏移且 128 对齐 */
+__rom_start = ORIGIN(FLASH);
 _Min_Heap_Size  = 0x200;
 _Min_Stack_Size = 0x800;
 

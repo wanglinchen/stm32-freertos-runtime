@@ -1,0 +1,16 @@
+# 自动生成，勿手改。刷新：python3 scripts/build/build.py update
+menu "main"
+
+config APL_MAIN_APP_FAULT
+	bool "app_fault.c"
+	default y
+
+config APL_MAIN_APP_MAIN
+	bool "app_main.c"
+	default y
+
+config APL_MAIN_APP_PANIC
+	bool "app_panic.c"
+	default y
+
+endmenu

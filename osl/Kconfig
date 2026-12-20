@@ -1,0 +1,25 @@
+# 自动生成，勿手改。刷新：python3 scripts/build/build.py update
+menu "osl"
+
+config OSL_CORE
+	bool "core"
+	default y
+if OSL_CORE
+source "osl/core/Kconfig"
+endif
+
+config OSL_PANIC
+	bool "panic"
+	default y
+if OSL_PANIC
+source "osl/panic/Kconfig"
+endif
+
+config OSL_VENDOR
+	bool "vendor"
+	default y
+if OSL_VENDOR
+source "osl/vendor/Kconfig"
+endif
+
+endmenu

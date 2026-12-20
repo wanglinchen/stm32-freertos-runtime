@@ -1,0 +1,11 @@
+# 自动生成，勿手改。刷新：python3 scripts/build/build.py update
+menu "apl"
+
+config APL_MAIN
+	bool "main"
+	default y
+if APL_MAIN
+source "apl/main/Kconfig"
+endif
+
+endmenu

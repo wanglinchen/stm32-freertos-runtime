@@ -1,0 +1,36 @@
+# 自动生成，勿手改。刷新：python3 scripts/build/build.py update
+menu "bsl"
+
+config BSL_BSL_BEEP
+	bool "bsl_beep.c"
+	default y
+
+config BSL_BSL_BOARD
+	bool "bsl_board.c"
+	default y
+
+config BSL_BSL_I2C
+	bool "bsl_i2c.c"
+	default y
+
+config BSL_BSL_LED
+	bool "bsl_led.c"
+	default y
+
+config BSL_BSL_OTA
+	bool "bsl_ota.c"
+	default y
+
+config BSL_BSL_PANIC
+	bool "bsl_panic.c"
+	default y
+
+config BSL_BSL_UART
+	bool "bsl_uart.c"
+	default y
+
+config BSL_BSL_WDT
+	bool "bsl_wdt.c"
+	default y
+
+endmenu

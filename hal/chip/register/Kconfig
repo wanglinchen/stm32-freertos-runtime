@@ -1,0 +1,4 @@
+# 自动生成，勿手改。刷新：python3 scripts/build/build.py update
+menu "register"
+
+endmenu

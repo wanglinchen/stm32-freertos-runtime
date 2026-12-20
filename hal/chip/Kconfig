@@ -1,0 +1,25 @@
+# 自动生成，勿手改。刷新：python3 scripts/build/build.py update
+menu "chip"
+
+config HAL_CHIP_LINKER
+	bool "linker"
+	default y
+if HAL_CHIP_LINKER
+source "hal/chip/linker/Kconfig"
+endif
+
+config HAL_CHIP_REGISTER
+	bool "register"
+	default y
+if HAL_CHIP_REGISTER
+source "hal/chip/register/Kconfig"
+endif
+
+config HAL_CHIP_STARTUP
+	bool "startup"
+	default y
+if HAL_CHIP_STARTUP
+source "hal/chip/startup/Kconfig"
+endif
+
+endmenu

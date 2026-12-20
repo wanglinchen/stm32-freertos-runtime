@@ -1,0 +1,32 @@
+# 自动生成，勿手改。刷新：python3 scripts/build/build.py update
+menu "runtime"
+
+config HAL
+	bool "hal"
+	default y
+if HAL
+source "hal/Kconfig"
+endif
+
+config OSL
+	bool "osl"
+	default y
+if OSL
+source "osl/Kconfig"
+endif
+
+config BSL
+	bool "bsl"
+	default y
+if BSL
+source "bsl/Kconfig"
+endif
+
+config APL
+	bool "apl"
+	default y
+if APL
+source "apl/Kconfig"
+endif
+
+endmenu

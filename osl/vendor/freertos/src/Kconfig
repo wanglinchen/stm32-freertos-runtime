@@ -1,0 +1,36 @@
+# 自动生成，勿手改。刷新：python3 scripts/build/build.py update
+menu "src"
+
+config OSL_VENDOR_FREERTOS_SRC_EVENT_GROUPS
+	bool "event_groups.c"
+	default y
+
+config OSL_VENDOR_FREERTOS_SRC_HEAP_4
+	bool "heap_4.c"
+	default y
+
+config OSL_VENDOR_FREERTOS_SRC_LIST
+	bool "list.c"
+	default y
+
+config OSL_VENDOR_FREERTOS_SRC_PORT
+	bool "port.c"
+	default y
+
+config OSL_VENDOR_FREERTOS_SRC_QUEUE
+	bool "queue.c"
+	default y
+
+config OSL_VENDOR_FREERTOS_SRC_STREAM_BUFFER
+	bool "stream_buffer.c"
+	default y
+
+config OSL_VENDOR_FREERTOS_SRC_TASKS
+	bool "tasks.c"
+	default y
+
+config OSL_VENDOR_FREERTOS_SRC_TIMERS
+	bool "timers.c"
+	default y
+
+endmenu

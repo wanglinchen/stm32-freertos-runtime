@@ -1,65 +1,66 @@
-# 构建 runtime（Windows / PowerShell，不依赖 make）
+﻿# 构建 runtime（Windows / PowerShell）—— make 的薄封装
 #
-#   .\scripts\build.ps1
+#   .\scripts\build.ps1                 # userdebug：生成 Kconfig/Makefile -> 配置 -> 编译 -> 链接
+#   .\scripts\build.ps1 -Variant release
+#   .\scripts\build.ps1 -Slot b         # 链接到 B 槽（0x08080080），产物 runtime-b.bin
+#   .\scripts\build.ps1 -Check          # 只跑分层/生成物一致性检查
+#   .\scripts\build.ps1 -Clean          # 清 out\<variant>\objects
+#   .\scripts\build.ps1 -Jobs 8
 #
-# 产物：build\runtime.elf / runtime.bin / runtime.map
-# 打包升级包请用 boot 仓库的工具（镜像格式由 boot 定义）：
-#   ..\boot\scripts\pack.ps1 -Bin .\build\runtime.bin
+# 真正的构建规则在 runtime\Makefile + scripts\build\build.py，本脚本只负责
+# 找到 msys 的 make（Windows 侧没有 POSIX sh，Makefile 里的 if/cp 都靠它）并把参数传对。
+#
+# 产物：out\<variant>\objects\target\bin\runtime.elf / runtime.bin      （-Slot a）
+#       out\<variant>\objects\target\bin\runtime-b.elf / runtime-b.bin  （-Slot b）
+param(
+    [string]$Variant = 'userdebug',
+    [int]$Jobs = 4,
+    [ValidateSet('a', 'b')]
+    [string]$Slot = 'a',
+    [switch]$Check,
+    [switch]$Clean,
+    [switch]$NoGenerate
+)
 $ErrorActionPreference = 'Stop'
 
-$AppRoot  = Split-Path -Parent $PSScriptRoot
-$BuildDir = Join-Path $AppRoot 'build'
-$Toolchain = 'D:\ExPrograms\DevelopTool\gcc-arm\bin'
+$AppRoot = Split-Path -Parent $PSScriptRoot
+$Python  = 'python'
 
-function Resolve-Tool([string]$name) {
-    $inPath = Get-Command $name -ErrorAction SilentlyContinue
+function Resolve-Make {
+    $cands = @(
+        'D:\ExPrograms\DevelopTool\msys64\usr\bin\make.exe'
+        'C:\msys64\usr\bin\make.exe'
+        (Join-Path $env:USERPROFILE 'scoop\apps\make\current\bin\make.exe')
+    )
+    foreach ($c in $cands) { if (Test-Path $c) { return $c } }
+    $inPath = Get-Command make -ErrorAction SilentlyContinue
     if ($inPath) { return $inPath.Source }
-    $local = Join-Path $Toolchain "$name.exe"
-    if (Test-Path $local) { return $local }
-    throw "找不到 $name，请把 arm-none-eabi 工具链加入 PATH 或修改 `$Toolchain"
+    throw '找不到 make。本工程需要 msys 的 make（配方里用 POSIX sh），请安装 msys2 或把 make 加入 PATH。'
 }
 
-$Gcc     = Resolve-Tool 'arm-none-eabi-gcc'
-$Objcopy = Resolve-Tool 'arm-none-eabi-objcopy'
-$Size    = Resolve-Tool 'arm-none-eabi-size'
+$Make = Resolve-Make
 
-New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
+if ($Clean) {
+    & $Python (Join-Path $AppRoot 'scripts\build\build.py') clean
+    & $Make -C $AppRoot clean "BUILD_VARIANT=$Variant"
+    return
+}
 
-$Sources = @(
-    'apl\app_main.c'
-    'bsl\bsl_board.c'
-    'bsl\bsl_led.c'
-    'hal\hal_gpio.c'
-    'hal\hal_time.c'
-    'hal\hal_uart.c'
-    'project\startup_stm32f429xx.s'
-) | ForEach-Object { Join-Path $AppRoot $_ }
+if ($Check) {
+    & $Python (Join-Path $AppRoot 'scripts\build\build.py') check
+    exit $LASTEXITCODE
+}
 
-$Cflags = @(
-    '-mcpu=cortex-m4', '-mthumb', '-mfloat-abi=soft'
-    '-std=c11', '-O2', '-g3', '-Wall', '-Wextra'
-    '-ffunction-sections', '-fdata-sections'
-    "-I$(Join-Path $AppRoot 'apl')"
-    "-I$(Join-Path $AppRoot 'bsl')"
-    "-I$(Join-Path $AppRoot 'hal')"
-    "-I$(Join-Path $AppRoot 'project')"
-)
+if (-not $NoGenerate) {
+    & $Python (Join-Path $AppRoot 'scripts\build\build.py') update
+    if ($LASTEXITCODE -ne 0) { throw '生成 Kconfig/Makefile 失败' }
+}
 
-$LdFlags = @(
-    '-mcpu=cortex-m4', '-mthumb', '-mfloat-abi=soft'
-    "-T$(Join-Path $AppRoot 'project\stm32f429_runtime.ld')"
-    '-nostartfiles', '-Wl,--gc-sections'
-    "-Wl,-Map=$(Join-Path $BuildDir 'runtime.map')"
-    '-specs=nano.specs', '-specs=nosys.specs'
-)
+& $Make -C $AppRoot "BUILD_VARIANT=$Variant" "SLOT=$Slot" "-j$Jobs"
+if ($LASTEXITCODE -ne 0) { throw "构建失败（exit $LASTEXITCODE）" }
 
-$Elf = Join-Path $BuildDir 'runtime.elf'
-Write-Host "[build] compiling $($Sources.Count) sources ..." -ForegroundColor Cyan
-& $Gcc @Cflags @Sources @LdFlags -o $Elf
-if ($LASTEXITCODE -ne 0) { throw "编译失败（exit $LASTEXITCODE）" }
-
-& $Objcopy -O binary $Elf (Join-Path $BuildDir 'runtime.bin')
-& $Size $Elf
-$binLen = (Get-Item (Join-Path $BuildDir 'runtime.bin')).Length
-Write-Host ("[build] runtime.bin = {0} bytes" -f $binLen)
-Write-Host "[build] ok -> $BuildDir\runtime.elf" -ForegroundColor Green
+$Name = if ($Slot -eq 'b') { 'runtime-b.bin' } else { 'runtime.bin' }
+$Bin = Join-Path $AppRoot "out\$Variant\objects\target\bin\$Name"
+if (Test-Path $Bin) {
+    Write-Host ("[build] ok -> {0} ({1} bytes)" -f $Bin, (Get-Item $Bin).Length) -ForegroundColor Green
+}

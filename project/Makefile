@@ -1,41 +1,22 @@
-# STM32F429IGT6 runtime（app 区应用）
-# 链接基址 0x08010080：app 区起始 + 128 字节升级包头
-# 需要 arm-none-eabi-gcc 在 PATH 中；Windows 上可直接用 scripts/build.ps1
+# 兼容入口：真正的构建在 runtime/Makefile（配置 + 各组件归档 + 链接）。
+#
+# 为什么还留着这个文件：老习惯是 `make -C project`。现在源码按 hal/osl/bsl/apl
+# 分层、由 Kconfig 裁剪，单靠一份手写 SRCS 清单必然与实际目录脱节，所以这里只转发。
+# 用法：make            → 等价于在 runtime/ 下 make
+#       make clean      → 清掉 out/<variant>/objects
+#       make flash      → 构建 + 打包 + 烧 staging（scripts/flash.ps1，需 OpenOCD + 探针）
 
-TARGET   := runtime
-BUILD    := build
-LDSCRIPT := project/stm32f429_runtime.ld
+.PHONY: all clean check flash
 
-SRCS := apl/app_main.c \
-        bsl/bsl_board.c bsl/bsl_led.c \
-        hal/hal_gpio.c hal/hal_time.c hal/hal_uart.c \
-        project/startup_stm32f429xx.s
-
-INCLUDES := -Iapl -Ibsl -Ihal -Iproject
-
-CPU      := -mcpu=cortex-m4 -mthumb -mfloat-abi=soft
-CFLAGS   := $(CPU) -std=c11 -O2 -g3 -Wall -Wextra -ffunction-sections -fdata-sections $(INCLUDES)
-LDFLAGS  := $(CPU) -T$(LDSCRIPT) -nostartfiles -Wl,--gc-sections \
-            -Wl,-Map=$(BUILD)/$(TARGET).map -specs=nano.specs -specs=nosys.specs
-
-PREFIX ?= arm-none-eabi-
-CC     := $(PREFIX)gcc
-OBJCOPY:= $(PREFIX)objcopy
-SIZE   := $(PREFIX)size
-
-all: $(BUILD)/$(TARGET).bin
-
-$(BUILD):
-	mkdir -p $(BUILD)
-
-$(BUILD)/$(TARGET).elf: $(SRCS) $(LDSCRIPT) | $(BUILD)
-	$(CC) $(CFLAGS) $(SRCS) $(LDFLAGS) -o $@
-	$(SIZE) $@
-
-$(BUILD)/$(TARGET).bin: $(BUILD)/$(TARGET).elf
-	$(OBJCOPY) -O binary $< $@
+all:
+	@$(MAKE) --no-print-directory -C .. all
 
 clean:
-	rm -rf $(BUILD)
+	@$(MAKE) --no-print-directory -C .. clean
 
-.PHONY: all clean
+check:
+	@$(MAKE) --no-print-directory -C .. check
+
+flash:
+	@$(MAKE) --no-print-directory -C .. all
+	@powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/flash.ps1
