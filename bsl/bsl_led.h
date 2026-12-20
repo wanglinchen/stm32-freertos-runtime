@@ -18,6 +18,8 @@ typedef enum {
 void bsl_led_init(void);
 void bsl_led_on(bsl_led_t led);
 void bsl_led_off(bsl_led_t led);
+/** 按逻辑值开关（on!=0 点亮）；灯语按相位驱动时用它，不必自己分 on/off 两支。 */
+void bsl_led_set(bsl_led_t led, int on);
 void bsl_led_toggle(bsl_led_t led);
 void bsl_led_all_off(void);
 

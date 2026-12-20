@@ -49,6 +49,15 @@ void bsl_led_off(bsl_led_t led)
                       (BSL_LED_ACTIVE_HIGH != 0) ? GPIO_PIN_RESET : GPIO_PIN_SET);
 }
 
+void bsl_led_set(bsl_led_t led, int on)
+{
+    if (on != 0) {
+        bsl_led_on(led);
+    } else {
+        bsl_led_off(led);
+    }
+}
+
 void bsl_led_toggle(bsl_led_t led)
 {
     if (led >= BSL_LED_COUNT) {

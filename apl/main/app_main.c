@@ -2,11 +2,12 @@
  * @file    app_main.c
  * @brief   runtime 应用入口：起板级、起内核、挂两个任务、开调度器。
  *
- * 灯语（docs/reqs/led-indicator.md REQ-LED-001 v1.4，runtime 段）：
+ * 灯语（docs/reqs/led-indicator.md REQ-LED-001 v1.5，runtime 段）：
  *   - 正常：**绿灯 1 Hz 闪烁**（半周期 500 ms），蓝灯灭、红灯灭；
- *   - 异常：`app_led_fault_set()` 置位后**红灯 1 Hz 闪烁**，绿灯灭、蓝灯灭，
- *     串口打一条故障日志；清除后自动回到绿灯 1 Hz；
- *   - 蜂鸣器全程静音（R-LED-07/R-LED-16：runtime 阶段不鸣叫）。
+ *   - 异常：`app_led_fault_set()` 置位后**黄灯 1 Hz 闪烁**（本板没有黄色灯珠，
+ *     黄 = R+G 同亮），绿灯灭、蓝灯灭；蜂鸣器与灯**同频同相**"滴"——每 1 s
+ *     周期里灯亮 500 ms，蜂鸣只在灯亮的前 100 ms 响（占空比 10%，不吵）；
+ *     清除后自动回到绿灯 1 Hz 并静音。
  *
  * 任务划分（当前只有两个，后续业务按同样方式 `osl_task_create` 挂进来）：
  *   1. led   —— 灯语表演，20 ms 轮询一次故障标志，保证故障响应 <100 ms；
@@ -25,7 +26,9 @@
 #define APP_VERSION             "1.1"
 
 #define APP_BLINK_HALF_MS       500U    /* 1 Hz：半周期 500 ms */
-#define APP_LED_POLL_MS         20U     /* 故障标志轮询周期 */
+#define APP_FAULT_PERIOD_MS     1000U   /* 故障灯语周期：与 boot 故障灯语同一节拍 */
+#define APP_FAULT_ON_MS         500U    /* 灯亮多久（半周期），蜂鸣只在开头 100 ms */
+#define APP_LED_POLL_MS         20U     /* 故障标志轮询周期 / 灯语相位刷新粒度 */
 #define APP_HEARTBEAT_MS        1000U
 
 /* 栈要 >= configMINIMAL_STACK_SIZE(256 字) * 4 = 1 KB，osl_task_create 会拒掉更小的值。
@@ -34,6 +37,13 @@
 #define APP_HB_TASK_STACK       1024U   /* 心跳走 vsnprintf(128 B)，栈要给足 */
 
 /* ------------------------------------------------------------------ 灯语 */
+/* 黄灯：本板只有 R/G/B 三颗灯珠，黄 = R+G 同亮。两脚分两次写，肉眼看不出来。 */
+static void app_yellow_set(int on)
+{
+    bsl_led_set(BSL_LED_RED, on);
+    bsl_led_set(BSL_LED_GREEN, on);
+}
+
 static void app_led_task(void *arg)
 {
     (void)arg;
@@ -42,8 +52,9 @@ static void app_led_task(void *arg)
     bsl_led_off(BSL_LED_RED);
     bsl_led_on(BSL_LED_GREEN);
 
-    uint32_t last_toggle = osl_uptime_ms();
-    int      last_fault  = 0;
+    uint32_t last_toggle  = osl_uptime_ms();
+    uint32_t fault_anchor = last_toggle;
+    int      last_fault   = 0;
 
     for (;;) {
         /* 调试注入：只有调试器写过 g_app_fault_inject 才会走到动作分支 */
@@ -53,31 +64,40 @@ static void app_led_task(void *arg)
         const int      fault = app_led_fault_active();
 
         if (fault != last_fault) {
-            /* 故障状态切换：先把"另一个颜色的灯"彻底熄掉，避免红绿同时亮。 */
-            last_fault = fault;
-            last_toggle = now;
+            /* 故障状态切换：先把"另一个颜色"彻底熄掉，避免红绿黄三色混着亮。 */
+            last_fault   = fault;
+            last_toggle  = now;
+            fault_anchor = now;
             if (fault) {
-                bsl_led_off(BSL_LED_GREEN);
-                bsl_led_on(BSL_LED_RED);
-                /* v1.10：故障"滴滴滴"1 Hz，一直响到 IWDG 到点复位
-                 * （与 boot 同一逻辑；30 s 上限只作为 IWDG 失效时的兜底） */
-                bsl_beep_arm(now);
-                bsl_log_error("runtime fault: code=0x%08lx, red led 1 Hz, beeping until wdt reset",
+                bsl_led_off(BSL_LED_BLUE);
+                app_yellow_set(1);
+                /* 故障"滴滴滴"1 Hz，一直响到 IWDG 到点复位（与 boot 同一逻辑）；
+                 * 节奏由下面 else-if 里的相位驱动，不在这里开节拍
+                 * （30 s 上限只作为 IWDG 失效时的兜底，见 BSL_BEEP_MAX_MS） */
+                bsl_log_error("runtime fault: code=0x%08lx, yellow led 1 Hz + beep, until wdt reset",
                               (unsigned long)app_led_fault_code());
                 bsl_wdt_start_fault();
             } else {
-                bsl_led_off(BSL_LED_RED);
+                app_yellow_set(0);
                 bsl_led_on(BSL_LED_GREEN);
                 bsl_beep_set(0);
                 bsl_log_warn("runtime fault cleared, green led 1 Hz");
             }
+        } else if (fault) {
+            /* 黄灯 1 Hz + 蜂鸣同频同相：灯和声音都由同一个相位算出来，
+             * 就不会出现"灯在闪、声在另一拍"。蜂鸣只在灯亮的前 BSL_BEEP_ON_MS。 */
+            const uint32_t rel   = (uint32_t)(now - fault_anchor);
+            const uint32_t ph    = rel % APP_FAULT_PERIOD_MS;
+            const int      light = (ph < APP_FAULT_ON_MS) ? 1 : 0;
+            const int      beep  = (light != 0) && (ph < BSL_BEEP_ON_MS) &&
+                                   (rel < BSL_BEEP_MAX_MS);
+
+            app_yellow_set(light);
+            bsl_beep_set(beep);
         } else if ((uint32_t)(now - last_toggle) >= APP_BLINK_HALF_MS) {
             last_toggle = now;
-            bsl_led_toggle(fault ? BSL_LED_RED : BSL_LED_GREEN);
+            bsl_led_toggle(BSL_LED_GREEN);
         }
-
-        /* 故障态驱动 1 Hz 蜂鸣（非阻塞；复位由 IWDG 负责，静音兜底 30 s） */
-        bsl_beep_alert_poll(now);
 
         osl_delay_ms(APP_LED_POLL_MS);
     }
