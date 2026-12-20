@@ -46,6 +46,9 @@ static void app_led_task(void *arg)
     int      last_fault  = 0;
 
     for (;;) {
+        /* 调试注入：只有调试器写过 g_app_fault_inject 才会走到动作分支 */
+        app_fault_test_poll();
+
         const uint32_t now   = osl_uptime_ms();
         const int      fault = app_led_fault_active();
 
@@ -114,6 +117,10 @@ int main(void)
 
     /* 崩溃现场外送：让 osl_panic 的弱钩子换成写 EEPROM 的强实现 */
     app_panic_init();
+
+    /* 1.05 调试注入：若 SRAM 顶端留着 PANIC 魔数，就在"报启动成功"之前崩掉，
+     * 用来验证"启动早期崩溃 → btry 不被清零 → 三次后回滚"这条链。 */
+    app_fault_test_poll();
 
     /* 1.1 报告"本次启动成功"：清零 boot 记下的尝试次数。
      * 这一步必须在业务/内核初始化之后、进主循环之前——太早会把"内核起不来"
