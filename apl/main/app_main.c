@@ -18,6 +18,7 @@
 #include "bsl_wdt.h"
 #include "bsl_led.h"
 #include "bsl_ota.h"
+#include "bsl_panic.h"
 #include "osl_kernel.h"
 #include "app_fault.h"
 #include "app_panic.h"
@@ -30,6 +31,10 @@
 #define APP_FAULT_ON_MS         500U    /* 灯亮多久（半周期），蜂鸣只在开头 100 ms */
 #define APP_LED_POLL_MS         20U     /* 故障标志轮询周期 / 灯语相位刷新粒度 */
 #define APP_HEARTBEAT_MS        1000U
+/* 健康确认窗口：跑满这么多拍（= 秒）才算"这次启动成功"，才清 btry。
+ * 起来就崩、或者撑不过这个窗口的镜像，每复位一次就多一次尝试，
+ * 第 FML_TRY_MAX(3) 次由 boot 换到另一槽。 */
+#define APP_HEALTH_BEATS        10U
 
 /* 栈要 >= configMINIMAL_STACK_SIZE(256 字) * 4 = 1 KB，osl_task_create 会拒掉更小的值。
  * LED 任务里还要走一次 vsnprintf 打故障日志，1.5 KB 留出余量。 */
@@ -108,11 +113,29 @@ static void app_heartbeat_task(void *arg)
 {
     (void)arg;
 
-    uint32_t beat = 0U;
+    uint32_t beat   = 0U;
+    int      health = 0;      /* 0 = 还没做健康确认 */
 
     for (;;) {
         osl_delay_ms(APP_HEARTBEAT_MS);
         beat++;
+
+        /* 健康确认：跑满 APP_HEALTH_BEATS 秒，内核和两个任务都还在，
+         * 才算"这次启动成功"，清掉 boot 记下的尝试次数。
+         * 顺序必须"先跑起来、再清零"——启动即清零会让"起来就跑崩"的镜像永远不回滚。 */
+        if ((health == 0) && (beat >= APP_HEALTH_BEATS)) {
+            health = 1;
+            const int rc = bsl_ota_mark_boot_ok();
+            if (rc == 0) {
+                /* 稳过窗口，说明上一次崩溃现场已经过时了，清掉免得 boot 每次启动都重报。 */
+                (void)bsl_panic_rec_clear();
+                bsl_log_info("ota meta: healthy after %u s, attempt counter cleared",
+                             (unsigned)(APP_HEALTH_BEATS * APP_HEARTBEAT_MS / 1000U));
+            } else {
+                bsl_log_warn("ota meta: clear btry failed (%d), boot may roll back next time", rc);
+            }
+        }
+
         if (app_led_fault_active()) {
             bsl_log_warn("[%s] heartbeat %lu, uptime %lu ms, FAULT 0x%08lx",
                          APP_NAME, (unsigned long)beat, (unsigned long)osl_uptime_ms(),
@@ -142,9 +165,8 @@ int main(void)
      * 用来验证"启动早期崩溃 → btry 不被清零 → 三次后回滚"这条链。 */
     app_fault_test_poll();
 
-    /* 1.1 报告"本次启动成功"：清零 boot 记下的尝试次数。
-     * 这一步必须在业务/内核初始化之后、进主循环之前——太早会把"内核起不来"
-     * 也算成功，太晚则 boot 已经把它当成失败。放在 osl_init() 通过之后。 */
+    /* 1.1 打印本次启动的元数据（slot / boot 记的尝试次数）。
+     * 注意这里**不**清零：清零要等健康窗口跑满，见下面的 2.1 与 app_heartbeat_task。 */
     bsl_ota_meta_t ota;
     if (bsl_ota_meta_load(&ota) == 0) {
         bsl_log_info("ota meta: slot=%c attempt=%u seq=%u",
@@ -160,14 +182,11 @@ int main(void)
         for (;;) { }
     }
 
-    /* 2.1 内核活了才敢说"这次启动成功"，清掉 boot 记下的尝试次数。
-     * 顺序反了的话，内核起不来的镜像也会被当成好镜像，A/B 回滚就永远不触发。 */
-    const int ok = bsl_ota_mark_boot_ok();
-    if (ok != 0) {
-        bsl_log_warn("ota meta: clear btry failed (%d), boot may roll back next time", ok);
-    } else {
-        bsl_log_info("ota meta: boot ok, attempt counter cleared");
-    }
+    /* 2.1 健康确认推迟到心跳任务跑满 APP_HEALTH_BEATS 秒（见 app_heartbeat_task）：
+     * "内核算起来了"不等于"这个镜像站得住"。跑不到窗口就崩、或被看门狗打断的固件，
+     * btry 保持非零，第 FML_TRY_MAX 次由 boot 回滚到另一槽；能稳过窗口才算这次成功。 */
+    bsl_log_info("ota meta: health check armed (%u s before btry is cleared)",
+                 (unsigned)(APP_HEALTH_BEATS * APP_HEARTBEAT_MS / 1000U));
 
     /* 3. 任务：创建失败按"启动失败"处理，不带着残废的任务集跑。 */
     if (osl_task_create("led", app_led_task, NULL,
