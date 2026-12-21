@@ -42,11 +42,16 @@ _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
 _Min_Heap_Size = 0x200; /* required amount of heap */
 _Min_Stack_Size = 0x400; /* required amount of stack */
 
-/* Memories definition */
+/* Memories definition
+ *
+ * RAM 只写到 0x20020000（128 KB）：STM32F429 的 192 KB SRAM 不是一段连续的
+ * 0x20000000~0x20030000——SRAM1 112 KB + SRAM2 16 KB 占 0x20000000~0x2001FFFF，
+ * 0x20020000 之后是空洞，64 KB CCM 在 0x10000000（单列 CCMRAM）。
+ * 写成 192K 会让 _estack = 0x20030000 落在没有存储器的地址上，栈一压就 HardFault。 */
 MEMORY
 {
   CCMRAM    (xrw)    : ORIGIN = 0x10000000,   LENGTH = 64K
-  RAM    (xrw)    : ORIGIN = 0x20000000,   LENGTH = 192K
+  RAM    (xrw)    : ORIGIN = 0x20000000,   LENGTH = 128K
   /* App 运行在 Slot A：S5–S7(3×128 KB) = 384 KB（S4 让给 boot 暂存区）。
    * S0–S3（0x08000000–0x0800FFFF，64 KB）留给 bootloader，S8–S11
    * （0x08080000–0x080FFFFF，512 KB）留给 Slot B。改这里必须同步

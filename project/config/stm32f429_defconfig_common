@@ -1,0 +1,32 @@
+# stm32f429_defconfig_common —— 各档位共用的开关（common → <档位> 顺序合并，同名后者优先）
+#
+# 为什么 common 与档位分两个文件：HAL 底座这一组是"任何档位都要"的，写在档位里
+# 会变成三份副本，改一个模块要改三处。真正分档的东西（调试口、断言、日志级别、
+# 裁剪掉的外设）才写进 stm32f429_defconfig_<variant> 的 USER_CUSTOM 区。
+#
+# 语义（scripts/build/build.py config）：
+#   默认：Kconfig 里所有文件 default y，不写就是开。
+#   CONFIG_X=y           显式打开（默认就是开，写出来只作强调）
+#   CONFIG_X=n           关闭
+#   # CONFIG_X is not set  关闭（与上一行等价，Kconfig 习惯写法）
+#   任何一级目录被关掉，整棵子树都跟着关。
+#
+# 这一组的取舍与 hal/periph/inc/stm32f4xx_hal_conf.h 的 HAL_*_MODULE_ENABLED 对齐：
+# conf 里真开了的模块才编进来，省编译时间，.map 里也只留真正链接进来的东西。
+
+# ---------------------------------------------------------------- HAL 底座（必备）
+CONFIG_HAL_PERIPH_SRC_HAL_LOG=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL_CORTEX=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL_GPIO=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL_RCC=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL_RCC_EX=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL_FLASH=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL_FLASH_EX=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL_PWR=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL_PWR_EX=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL_DMA=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL_DMA_EX=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL_UART=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL_TIM=y
+CONFIG_HAL_PERIPH_SRC_STM32F4XX_HAL_TIM_EX=y

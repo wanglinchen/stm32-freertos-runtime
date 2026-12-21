@@ -1,0 +1,9 @@
+# stm32f429_defconfig_user —— user 档的差异层（公共项见 stm32f429_defconfig_common）
+#
+# 当前 user 档与 common 无差异项：发布口径就是"全开"。
+# 将来要分档（关调试口、关断言、关某个外设）写进下面的 USER_CUSTOM 区。
+
+# >>> USER_CUSTOM
+# 此区域由用户维护，合并时优先于 common。
+# 屏蔽写法：CONFIG_XXX=n，或单独一行：# CONFIG_XXX is not set
+# <<< USER_CUSTOM

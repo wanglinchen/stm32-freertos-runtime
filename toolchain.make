@@ -62,7 +62,10 @@ ASFLAGS  = $(CPU) -g3
 SPEC_NANO  := $(TC_SYSROOT)/lib/nano.specs
 SPEC_NOSYS := $(TC_SYSROOT)/lib/nosys.specs
 
-LD_SCRIPT := $(PROJECT_ROOT)/project/stm32f429_runtime.ld
+# 链接脚本在 hal/chip/linker：芯片相关的两件东西（启动文件、链接脚本）只有这一份，
+# project/ 里不再放副本。脚本里 FLASH 的 ORIGIN/LENGTH 由 --defsym __slot_origin/__slot_len 传，
+# 具体值由根 Makefile 按 SLOT=a|b 给出（见 Makefile 的 A/B 双槽段）。
+LD_SCRIPT := $(PROJECT_ROOT)/hal/chip/linker/stm32f429igx_flash.ld
 
 # -nostartfiles：启动文件由 hal/chip/startup 提供；--gc-sections 掉未用代码（ST HAL 整天被拉进来）。
 LDFLAGS := $(CPU) -nostartfiles -Wl,--gc-sections -Wl,--print-memory-usage \

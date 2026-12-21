@@ -1,0 +1,450 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * fire_board.dtsi - 野火 F429 挑战者 V2 板级设备节点（手写源，随板变更）
+ *
+ * 本文件只描述「哪几个脚组成一个设备」，不描述芯片引脚复用；后者由
+ * stm32f429_gpio_default.dtsi / fire_gpio_overlay.dtsi 覆盖。
+ * 这里是根节点下的设备节点片段，由 project/generate.py 的 sync_dts() 原样注入
+ * out/dts/fire.dts，不要再写 /dts-v1/ 或外层根花括号。
+ *
+ * LED-R/G/B = PH10/PH11/PH12（共阳、低有效，TIM5_CH1/2/3 的 AF2 PWM，20 kHz），
+ * KEY1 = PA0 / KEY2 = PC13（按下为高），
+ * 电容键 = PA5（J78 跳帽，TIM2_CH1 输入捕获，RC 充电时间法），
+ * EEPROM I2C1 = PB6/PB7，蜂鸣器 = PI11（高有效），
+ * 调试串口 = USART1 PA9/PA10（CH340，115200），
+ * shell 串口 = USART3 PC10/PC11（AF7，115200；PC10/PC11 与 SDIO_D2/D3 复用，
+ * 用本口时 SD 卡走 1 位模式或不插卡；PC10/PC11 不在 LCD 那 28 根里）。
+ * 换板须按 fire_stm32f429_alternate_gpio_pinmap.xlsx 重写并上板校准极性。
+ */
+
+    clocks {
+        compatible = "brd,board-clocks";
+        hse-frequency = <25000000>;
+        lse-frequency = <32768>;
+    };
+
+    tim5: tim5@40000c00 {
+        compatible = "st,stm32-tim5";
+        reg = <0x40000C00 0x400>;
+    };
+
+    /* 电容键专用时基：PA5 的 AF1 是 TIM2_CH1，与 TIM5 的 LED PWM 互不相干。
+     * TIM2 是 32 位计数器，放电与捕获超时都不必处理回绕。 */
+    tim2: tim2@40000000 {
+        compatible = "st,stm32-tim2";
+        reg = <0x40000000 0x400>;
+    };
+
+    leds {
+        compatible = "brd,gpio-leds";
+        active-low;
+        timer = <&tim5>;
+        pwm-frequency = <20000>;
+        led-names = "R", "G", "B";
+        led_r: led-r {
+            compatible = "brd,gpio-led";
+            gpios = <&gpioh 10 1>;
+            pwm-channel = <1>;
+            label = "LED_R";
+        };
+        led_g: led-g {
+            compatible = "brd,gpio-led";
+            gpios = <&gpioh 11 1>;
+            pwm-channel = <2>;
+            label = "LED_G";
+        };
+        led_b: led-b {
+            compatible = "brd,gpio-led";
+            gpios = <&gpioh 12 1>;
+            pwm-channel = <3>;
+            label = "LED_B";
+        };
+    };
+
+    keys {
+        compatible = "brd,gpio-keys";
+        key-names = "KEY1", "KEY2";
+        key1: key-key1 {
+            compatible = "brd,gpio-key";
+            gpios = <&gpioa 0 0>;
+            pressed-high;
+            bias-disable; /* 板上有外部下拉，PA0 不再开内部上/下拉 */
+            label = "KEY1";
+            key-id = "KEY1";
+        };
+        key2: key-key2 {
+            compatible = "brd,gpio-key";
+            gpios = <&gpioc 13 0>;
+            pressed-high;
+            bias-disable; /* PC13 属后备域，禁止内部上下拉；靠板上外部下拉 */
+            label = "KEY2";
+            key-id = "KEY2";
+        };
+    };
+
+    fire_i2c1: i2c {
+        compatible = "brd,i2c-gpio";
+        #address-cells = <1>;
+        #size-cells = <0>;
+        scl-gpios = <&gpiob 6 0>;
+        sda-gpios = <&gpiob 7 0>;
+        clock-frequency = <100000>;
+
+        /* 具体型号串在前、通用串在后：驱动按 "atmel,at24" 找片，型号差异
+         * 全部由 size / page-size / addr-bytes 表达（换 24C64 只改这三行）。 */
+        eeprom: at24c02@50 {
+            compatible = "atmel,24c02", "atmel,at24";
+            reg = <0x50>;
+            size = <256>;
+            page-size = <8>;
+            addr-bytes = <1>;
+        };
+
+        /* 六轴 MPU6050：与 EEPROM 同一条 I2C1（PB6/PB7），从机 0x68。
+         * INT 接 PI1，本驱动暂不用中断（读数走按需突发读）。 */
+        imu: mpu6050@68 {
+            compatible = "invensense,mpu6050";
+            reg = <0x68>;
+            bus-index = <0>;
+        };
+
+        /* 三合一光感/接近/红外 AP3216C：同一条 I2C1，从机 0x1E。
+         * 0x1E 这颗地址只能挂一个：/dev/i2c/scan 在板上扫到 0x1E，而 0x0A..0x0C
+         * 拼不出 "H43"，说明贴的是 AP3216C 而不是 HMC5883L。
+         * HMC5883L 驱动（bsl_hmc5883l / fml_mag）已实现但本板未贴件；换板贴磁力计时
+         * 把这一段换成 hmc5883l@1e { compatible = "honeywell,hmc5883l"; reg = <0x1E>; } 即可，
+         * 两个节点不能同时存在（同一 unit-address 只允许一颗）。 */
+        als: ap3216c@1e {
+            compatible = "liteon,ap3216c";
+            reg = <0x1E>;
+            bus-index = <0>;
+        };
+
+        /* 三轴磁力计 HMC5883L：地址与上面的 AP3216C 撞在同一个 0x1E
+         * （HMC5883L 的 I2C 地址固定 0x1E，不可改），一条 I2C1 上只能挂一颗。
+         * 板上实测 /dev/i2c/scan 命中的 0x1E 是 AP3216C（0x0A..0x0C 拼不出 "H43"），
+         * 所以本板按 AP3216C 在场，HMC5883L 以独立节点按 status = "disabled" 挂档
+         * （不放在 i2c 之下：i2c 子节点必须带 reg，而 0x1E 已被 ap3216c 占用，
+         * 再写 reg = <0x1E> dtc 会报 duplicate unit-address）。
+         * bsl_hmc5883l / fml_mag 保留可用，换贴 HMC 的板子时把两个节点的 status 对调，
+         * 并把本节点移回 i2c 下、补 reg = <0x1E>。
+         * 备注：本轮复核把它从「待修复」改判「未实现（本板未贴件）」——ID 拼不出来
+         * 不是驱动缺陷，是器件不在。 */
+        /* 音频编解码 WM8978：同一条 I2C1，从机 0x1A。
+         * 这颗 2-wire 控制口**只写不可读**（datasheet：can be written to only and cannot
+         * be read back），驱动靠"定死地址 0x1A + 写事务被 ACK"判在位；
+         * 采样率/混音/音量全交给上层，本节点只负责控制面可达。 */
+        audio: wm8978@1a {
+            compatible = "wolfson,wm8978";
+            reg = <0x1A>;
+            bus-index = <0>;
+        };
+    };
+
+    beep {
+        compatible = "brd,gpio-beep";
+        gpios = <&gpioi 11 0>;
+        label = "BEEP_PI11";
+    };
+
+    /* 三轴磁力计 HMC5883L 占位（根节点下的独立节点，不放进 i2c 之下：
+     * i2c 子节点必须带 reg，而它固定的 0x1E 已被 ap3216c@1e 占用，
+     * 重复单元地址 dtc 会报 duplicate unit-address）。
+     * 板上实测 /dev/i2c/scan 命中的 0x1E 是 AP3216C（0x0A..0x0C 拼不出 "H43"），
+     * 所以本板 HMC5883L status = "disabled"：bsl_hmc5883l / fml_mag 代码保留，
+     * 换贴 HMC 的板子时把本节点移回 i2c 下、补 reg = <0x1E>，并把 ap3216c 改 disabled。
+     * 备注：本轮复核从「待修复」改判「未实现（本板未贴件）」——ID 拼不出来不是
+     * 驱动缺陷，是器件不在。 */
+    mag: hmc5883l {
+        compatible = "honeywell,hmc5883l";
+        status = "disabled";
+        i2c-bus = "i2c1";
+        i2c-addr = <0x1E>;
+        label = "HMC5883L";
+    };
+
+    /* SPI_FLASH 走 SPI5 的单线四根：PF6=CS / PF7=SCK / PF8=SO_IO1(MISO) /
+     * PF9=SI_IO0(MOSI)，板上没有接 WP/HOLD，所以只声明这四根。
+     * 软件 SPI（brd,spi-gpio），1 MHz 足够读 ID / 看状态 / 按页读写。 */
+    spi5: spi {
+        compatible = "brd,spi-gpio";
+        sck-gpios = <&gpiof 7 0>;
+        mosi-gpios = <&gpiof 9 0>;
+        miso-gpios = <&gpiof 8 0>;
+        cs-gpios = <&gpiof 6 0>;
+        clock-frequency = <1000000>;
+    };
+
+    /* W25Q256JV：32 MB，页 256 B、扇区 4 KB。size 在这里是容量证据，
+     * 真正的容量以 JEDEC ID 的容量码为准（驱动会核对）。 */
+    spi_flash: nor-flash {
+        compatible = "winbond,w25q256";
+        bus-index = <0>;
+        size = <33554432>;
+    };
+
+    /* CAN1（片内 bxCAN）：PB8 = CAN1_RX、PB9 = CAN1_TX，AF9。板上经 SIT1042AQT/3
+     * 收发器引到 CAN_H/CAN_L。
+     * 【与 RS-485 二选一】PB8 同时是 RS-485 的 /RE+DE，J40 只有一组跳帽在
+     * CAN（U7）与 RS-485（U8）之间选，图上注明默认不接。本板按 RS-485 在场，
+     * 所以这里 status = "disabled"：bsl_can 读到非 okay 就不碰 PB8/PB9。
+     * 要用 CAN 就把这两行的 status 对调（rs485 改 disabled、can 改 okay），
+     * 并把 J40 跳到 CAN 侧 —— 一次只允许一个驱动拥有 PB8。 */
+    can: can1@40006400 {
+        compatible = "brd,bxcan";
+        status = "disabled";
+        reg = <0x40006400 0x400>;
+        rx-gpios = <&gpiob 8 0>;
+        tx-gpios = <&gpiob 9 0>;
+        bitrate = <500000>;
+    };
+
+    /* RS-485（SIT3088EESA，底板 Page 7 / J40）：RO → 485_R、DI ← 485_D，
+     * /RE 与 DE 同接 PB8（高=发送），485_D/485_R 经跳帽 J40 选到 USART2：
+     * TX = PD5、RX = PD6（AF7）。A/B 侧 R41 120 Ω + J15 终端跳帽。
+     * 半双工，DE 由驱动控制：发送期间抬高，TC 之后放下回接收。 */
+    rs485_serial: rs485_serial@40004400 {
+        compatible = "brd,usart-rs485";
+        status = "okay";
+        reg = <0x40004400 0x400>;
+        baud = <115200>;
+        tx-port = "D";
+        tx-pin = <5>;
+        rx-port = "D";
+        rx-pin = <6>;
+        de-port = "B";
+        de-pin = <10>;
+        label = "USART2_RS485";
+    };
+
+    /* 以太网 PHY LAN8720A-CP-TR（底板 Page 9）：RMII 模式。
+     * TX_EN = PB11、TXD0 = PG13、TXD1 = PG14、RXD0 = PC5、RXD1 = PC4、
+     * MDC = PC1、MDIO = PA2、REF_CLK = PA1（全部 AF11）。复位接整板 NRST，
+     * 无独立 GPIO；PHY 地址由 RXD1/PHYAD0 的 strap 决定，图上未标注，
+     * 所以这里给 0，驱动在 0/1 之间再探一次。 */
+    eth: ethernet@40028000 {
+        compatible = "brd,eth-lan8720";
+        status = "okay";
+        reg = <0x40028000 0x4000>;
+        phy-addr = <0>;
+        label = "LAN8720A";
+    };
+
+    /* USB OTG（底板 Page 8，USB Device 段）：板上 micro-USB(J83) 与 USB HOST(P2)
+     * 走的是 OTG_HS 的两根线 PB14/PB15（AF12 USB_OTG_HS_DM/DP），ID = PB12，
+     * 不是 PA11/PA12 的 OTG_FS（那两根在 pinmap 里是液晶 R4/R5）。
+     * 片内 FS 串行 PHY（GUSBCFG.PHYSEL=0）；VBUS 感知脚 PB13 被 NAND R/B 与
+     * WIFI_EN 占着，所以驱动关 VBUS 感知（GCCFG.NOVBUSSENS=1），插拔看 B-session。 */
+    usb: usb@40040000 {
+        compatible = "brd,usb-otg-hs";
+        status = "okay";
+        reg = <0x40040000 0x40000>;
+        label = "OTG_HS_FS";
+    };
+
+    /* SD 卡槽 J28（SDIO，底板 Page 8）：CLK=PC12、CMD=PD2、D0=PC8、D1=PC9，
+     * 全部 AF12。D2=PC10 / D3=PC11 与 shell 的 USART3 同脚，所以只声明 1 位：
+     * 四位模式与 shell 二选一，板上默认保 shell。 */
+    sdio: sdio@40012c00 {
+        compatible = "brd,sdio";
+        reg = <0x40012c00 0x400>;
+        clk-gpios = <&gpioc 12 0>;
+        cmd-gpios = <&gpiod 2 0>;
+        d0-gpios = <&gpioc 8 0>;
+        d1-gpios = <&gpioc 9 0>;
+        bus-width = <1>;
+    };
+
+    /* 板载 SDRAM（FMC Bank2）：颗粒 W9825G6KH-6，32 MB、16 位总线、4 体、13 行 × 9 列。
+     * 片选 FMC_SDNE1 / 时钟 FMC_SDCKE1 → Bank2 → 窗口落在 0xD0000000。
+     * 引脚组按 pinmap 的 AF12=FMC_* 行逐条导出，少一组驱动就拒绝初始化：
+     * 地址线缺一根的表现是"能写能读但地址互相覆盖"，比不启动难查得多。
+     * 时序写**时钟周期数**（SDCLK = HCLK/2 = 84 MHz，tCK ≈ 11.9 ns）：
+     *   TMRD 2 ≈ 24 ns、TXSR 7 ≈ 83 ns（≥70 ns）、TRAS 4 ≈ 48 ns（≥42 ns）、
+     *   TRC 6 ≈ 71 ns（≥60 ns）、TWR 2 ≈ 24 ns（≥12 ns）、TRP 2 ≈ 24 ns（≥18 ns）、
+     *   TRCD 2 ≈ 24 ns（≥18 ns）。CAS=2 在 84 MHz 下成立（-6 的 CL2 上限 133 MHz）。 */
+    sdram: sdram@d0000000 {
+        compatible = "brd,fmc-sdram";
+        reg = <0xd0000000 0x2000000>;
+        size = <0x2000000>;
+        bank = <2>;
+        /* 84 MHz（HCLK/2）现场跑不稳：32 位写只有高半字能读回、连续半字读回相等，
+         * 属读采样/写保持的边际时序，不是逻辑错误。降到 HCLK/3 = 56 MHz 后固件
+         * 图案自检通过，就固定在这个频率。想回到 84 MHz 必须同时复核 SDTR 与 RPIPE。 */
+        sdclk-div = <3>;
+        cas-latency = <2>;
+        col-bits = <9>;
+        row-bits = <13>;
+        bank-bits = <2>;
+        data-width = <16>;
+        tmrd = <2>;
+        txsr = <7>;
+        tras = <4>;
+        trc = <6>;
+        twr = <2>;
+        trp = <2>;
+        trcd = <2>;
+        addr-gpios = <&gpiof 0 0>, <&gpiof 1 0>, <&gpiof 2 0>, <&gpiof 3 0>,
+                     <&gpiof 4 0>, <&gpiof 5 0>, <&gpiof 12 0>, <&gpiof 13 0>,
+                     <&gpiof 14 0>, <&gpiof 15 0>, <&gpiog 0 0>, <&gpiog 1 0>,
+                     <&gpiog 2 0>;
+        bank-gpios = <&gpiog 4 0>, <&gpiog 5 0>;
+        data-gpios = <&gpiod 14 0>, <&gpiod 15 0>, <&gpiod 0 0>, <&gpiod 1 0>,
+                     <&gpioe 7 0>, <&gpioe 8 0>, <&gpioe 9 0>, <&gpioe 10 0>,
+                     <&gpioe 11 0>, <&gpioe 12 0>, <&gpioe 13 0>, <&gpioe 14 0>,
+                     <&gpioe 15 0>, <&gpiod 8 0>, <&gpiod 9 0>, <&gpiod 10 0>;
+        dqm-gpios = <&gpioe 0 0>, <&gpioe 1 0>;
+        clk-gpios = <&gpiog 8 0>;
+        cke-gpios = <&gpioh 7 0>;
+        cs-gpios = <&gpioh 6 0>;
+        ras-gpios = <&gpiof 11 0>;
+        cas-gpios = <&gpiog 15 0>;
+        we-gpios = <&gpioc 0 0>;
+    };
+
+    /* 电容键：盖 J78 跳帽后 PA5 才接到感应焊盘；AF1 = TIM2_CH1 做输入捕获。
+     * 放电时长是硬件事实（要放净 RC 上残留电荷），改板时按焊盘/电阻重新标。 */
+    tpad {
+        compatible = "brd,capacitive-key";
+        gpios = <&gpioa 5 0>;
+        timer = <&tim2>;
+        capture-channel = <1>;
+        discharge-ms = <5>;
+        label = "TPAD_PA5";
+    };
+
+    debug_serial: debug_serial@40011000 {
+        compatible = "brd,usart-ch340";
+        status = "okay";
+        reg = <0x40011000 0x400>;
+        baud = <115200>;
+        tx-port = "A";
+        tx-pin = <9>;
+        rx-port = "A";
+        rx-pin = <10>;
+        label = "USART1_CH340";
+    };
+
+    shell_serial: shell_serial@40004800 {
+        compatible = "brd,usart-shell";
+        status = "okay";
+        reg = <0x40004800 0x400>;
+        baud = <115200>;
+        tx-port = "C";
+        tx-pin = <10>;
+        rx-port = "C";
+        rx-pin = <11>;
+        label = "USART3_SHELL";
+    };
+
+    /* RS-232（MAX3232，底板 Page 7）：T1IN/R1OUT 经跳帽 J59/J70 接到
+     * UART6_TX = PC6 / UART6_RX = PC7（AF8）。
+     * 2026-12-11 起恢复 status = "okay"：当初让位给 LCD 的 PC7 已随 LCD 驱动删除而空出，
+     * 本口与 RS-485（USART2）、CAN（PB8/PB9）都不重脚。
+     * 自检限制（V383 上板实测）：HDSEL 单线模式在本板**不自环**——F4 把脚配成 AF 输出后
+     * 输入通路断开，收不到自己发的字节（实测 hdsel echo failed）。要真验回环，得在
+     * J59/J70 跳帽装上后用 DB9 公头把 2/3 脚短接，或直接短接 PC6↔PC7。
+     * 本轮只做到 present + 参数正确，全链路收发留 待验证。 */
+    rs232_serial: rs232_serial@40011400 {
+        compatible = "brd,usart-rs232";
+        status = "okay";
+        reg = <0x40011400 0x400>;
+        baud = <115200>;
+        tx-port = "C";
+        tx-pin = <6>;
+        rx-port = "C";
+        rx-pin = <7>;
+        label = "USART6_RS232";
+    };
+
+    /* ---- 以下四类：本板按"互斥取最优"拍板不启用，节点留档 + status = "disabled"
+     *      作用：把"为什么不做/和谁冲突/换板怎么恢复"写进 DTB 而不是散在文档里。
+     *      任何驱动看到 status 非 okay 就不得碰对应脚；这些节点当前没有消费驱动。 ---- */
+
+    /* NAND Flash（W29N01HVSINA，1 Gb，FMC NAND Bank3 窗口 0x80000000）：
+     * 与 SDRAM 共用整条 FMC 数据/地址总线（DQ0–DQ7 = PD14/PD15/PD0/PD1/PE7–PE15，
+     * PD4/PD5 = NAND 的 ALE/CLE 又占着 USART2 的 TX/RX，PB13 R/B 与 WIFI_EN 同脚）。
+     * 【互斥选择：SDRAM 胜】板载 32 MB 运行内存是本工程 CCM 不够用时的唯一扩内存路径，
+     * 而 NAND 只当"第二个大容量存储"，SD 卡（8 GB，已验证）已经覆盖这个用途。
+     * 【驱动现状】bsl_nand.c 已落地（FMC Bank3 PCR3/SR3/PMEM3/PATT3 时序、命令/地址/
+     * 数据三窗口、读页 + 硬件 ECC 回读、写页、擦块、出厂坏块标记、读 ID），但本节点
+     * 一直 disabled，所以 bsl_nand_probe() 只读 DTB 就返回 BSL_ERR_NAND_NODE，绝不碰
+     * FMC 寄存器——与 SDRAM 共用总线，乱配会当场打断运行内存。
+     * 真要启用（换板或改跳线后）：① sdram 节点改 "disabled"；② 本节点改 "okay"；
+     * ③ 补 data-gpios(8)/cle/ale/ce/re/we 共 6 组 <&port pin flags>，缺一组就返回
+     * BSL_ERR_NAND_PINS（宁可拒绝，不猜引脚）；④ 主区 2 KB 页缓冲要外部给
+     * （bsl_nand_selftest 的 page_buf），别落 .bss。 */
+    nand: nand@80000000 {
+        compatible = "micron,w29n01";
+        status = "disabled";
+        reg = <0x80000000 0x10000>;
+        size = <0x8000000>;
+        page-size = <2048>;
+        block-size = <0x20000>;
+        label = "NAND_W29N01";
+    };
+
+    /* WiFi 模组 AP6181（BCM43362，SDIO 接口）：与 SD 卡槽共用整组 SDIO 脚
+     * （CMD=PD2、CK=PC12、D1–D3=PC9/PC10/PC11），而 PC10/PC11 又是 shell 的 USART3。
+     * 【互斥选择：SD 卡 + shell 胜】SD 卡已上板验证（块读 + FAT32），shell 是日常主入口；
+     * WiFi 还额外需要 BCM43362 的固件 blob（约 300 KB）与 SDIO 中断/唤醒脚，
+     * 工程里既没有固件也没有配套固件加载器 —— 驱动缺失，按"不能实现"落 disabled。
+     * 恢复办法：改 status = "okay"，让 SD 卡退回 1 位并把 shell 让到别的口，
+     * 再落 bsl_sdio_wifi + 固件分区（工作量以周计，本轮不做）。
+     *
+     * wifi-en-gpios = PB13：模组的 WIFI_EN（高有效）。这根脚同时是 NAND 的 R/B
+     * 与 USB 的 VBUS 感知脚 —— 后两者都已让路（NAND 整颗 disabled，USB 侧写了
+     * GUSBCFG.NOVBUSSENS=1 不读 VBUS），所以驱动可以把它拉高给模组上电。
+     * 枚举层（bsl_wifi.c）的实测结论（2026-12-12，V409）：
+     *   SDIO 枚举已通 —— rca=0001 / CCCR=32 02 00 / CIS manf=02D0(Broadcom) /
+     *   device=0xA962(BCM43362)，也就是说这颗模组在板上、能应答。
+     * 两个坑都是时序/时钟，不是模组本身：
+     *   ① 本探测跑在节点自初始化之前，SDIO 外设时钟要自己 __HAL_RCC_SDIO_CLK_ENABLE，
+     *      否则寄存器全读 0、CMD 根本没发出去，结论会被误写成"线上没有器件"；
+     *   ② WL_REG_ON 被板上 R72(10K) 上拉到 3V3_WIFI，"一上电就是高"，
+     *      直接拉高不产生上升沿，模组不会重新启动 —— 必须先拉低 20 ms 打复位再拉高。
+     * 真正不能用的原因在软件侧：BCM43362 的固件 blob（约 300 KB，CMD53 下载）、
+     * F2 数据通路、SDIO 中断与 802.11/WPA 协议栈工程里都没有，DTS 仍保持 disabled。 */
+    wifi: wifi {
+        compatible = "brcm,bcm43362";
+        status = "disabled";
+        bus-width = <4>;
+        wifi-en-gpios = <&gpiob 13 0>;
+        wifi-wake-gpios = <&gpioa 0 0>;
+        /* LPO 补钟（实验）：底板 Page5 上 U10 第 24 脚 LPO 悬空，而 datasheet
+         * 要求这里给 32.768 kHz（1.6–3.3 Vpp）。PA8 走 AF0 MCO1、MCO1 选 LSE，
+         * 于是 PA8 上就有 32.768 kHz 方波，飞一根线到 U10 pin24 即满足规格书。
+         * PA8 原用途是摄像头 CLKIN（J17 无插座、摄像头未贴），代价可接受。
+         * 不写这条属性就完全不配脚，不影响别的功能。 */
+        lpo-mco1-gpios = <&gpioa 8 0>;
+        label = "AP6181_BCM43362";
+    };
+
+    /* LCD（RGB 屏，LTDC 0x40016800）：底板 J31 屏座的 R7–R3 / G7–G2 / B7–B3 +
+     * HSYNC=PI10、VSYNC=PI9、DE=PF10、CLK=PG7。
+     * 【互斥选择：先保 RS-232 / RS-485 / CAN】PC7=LCD_G6 与 USART6_RX 同脚、
+     * PB8=LCD_B6 与 RS-485 DE 同脚、PB9=LCD_B7 与 CAN_TX 同脚。
+     * 且底板屏座没有丝印型号、datasheet 目录里没有面板规格书 —— 时序（HSW/HBP/HFP/
+     * VSW/VBP/VFP 与像素时钟）无从确定；原 bsl_ltdc/fml_lcd 已于 2026-12-09 删除。
+     * 按"不能实现"落 disabled：不是引脚不让，是面板参数未知，乱配只会得到花屏。
+     * 恢复办法：拿到面板 datasheet 后重建 ltdc 节点 + 时序参数，并把上面三只脚让出来。 */
+    lcd: lcd@40016800 {
+        compatible = "brd,ltdc-rgb";
+        status = "disabled";
+        reg = <0x40016800 0x400>;
+        label = "LTDC_RGB";
+    };
+
+    /* 摄像头（DCMI，OV2640/OV5640 模组，外接 J?）：D0–D7 = PH8–PH11/PH14/PH6、
+     * PCLK = PA6、VSYNC = PA4、HSYNC = PI6/PI7。
+     * 【互斥选择：保 RGB 指示灯】DCMI 的 PH10/PH11/PH12 就是 LED_R/G/B（已验证在跑
+     * PWM 呼吸/状态灯），且板载没有摄像头插座，模组是选配件（买了才插）。
+     * 按"不能实现（无模组 + 引脚冲突）"落 disabled。
+     * 恢复办法：拔掉 RGB 灯改用别的口 + 插上模组，再落 bsl_dcmi（DMA 双缓冲 + SCCB 配置）。 */
+    camera: dcmi@50050000 {
+        compatible = "brd,dcmi";
+        status = "disabled";
+        reg = <0x50050000 0x400>;
+        label = "DCMI_CAMERA";
+    };
+
