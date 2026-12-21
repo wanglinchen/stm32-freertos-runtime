@@ -15,17 +15,17 @@
 
 ```
 scripts/build/build.py update    # 按目录结构重新生成每层 Kconfig + Makefile
-scripts/build/build.py config    # configs/<variant>.conf -> out/<variant>/.config
+scripts/build/build.py config    # configs/<variant>.conf -> build/<variant>/.config
 make                             # 配置 -> 各组件归档 lib<comp>.a -> 链接 runtime.elf/bin
 ```
 
 - **目录即配置**：每个源文件在 Kconfig 里是一个 `CONFIG_<大写路径>`，默认 `y`；
   Makefile 里按"组件根 → 文件"逐级 `ifeq` 守卫，`configs/userdebug.conf` 点名关掉即可裁剪。
-- **组件根归档**：`hal/osl/bsl/apl` 各自把子树目标收进 `out/<variant>/objects/target/lib/lib<组件>.a`；
+- **组件根归档**：`hal/osl/bsl/apl` 各自把子树目标收进 `build/<variant>/objects/target/lib/lib<组件>.a`；
   `.s` 不进归档，启动文件单独出现在链接命令里，否则 `KEEP(.isr_vector)` 取不到向量表。
 - **本机没有 Windows 版 make**：Makefile 的配方依赖 POSIX sh，用 msys 的
   `D:\ExPrograms\DevelopTool\msys64\usr\bin\make.exe`（`scripts/build.ps1` 会自动找）。
-- **`%TEMP%` 不可写**：`toolchain.make` 把 `TMP/TEMP` 指到 `out/<variant>/tmp`。
+- **`%TEMP%` 不可写**：`toolchain.make` 把 `TMP/TEMP` 指到 `build/<variant>/tmp`。
 - `make check` 检查三层：分层 include 是否越级、`HAL_LOG_SUB_*` 标签是否与二级目录一致、生成物是否最新。
 
 ## 关键约束

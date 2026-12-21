@@ -4,7 +4,7 @@ BUILD_VARIANT ?= userdebug
 .DEFAULT_GOAL := all
 # PROJECT_ROOT 归一化、BUILD_DIR/TARGET_DIR、PATH/TMP 统一由 toolchain.make 给出
 include $(PROJECT_ROOT)/toolchain.make
--include $(PROJECT_ROOT)/out/$(BUILD_VARIANT)/.config
+-include $(PROJECT_ROOT)/build/$(BUILD_VARIANT)/.config
 
 INCLUDE_DIRS :=
 INCLUDE_DIRS += $(PROJECT_ROOT)/osl/core/inc
@@ -18,7 +18,7 @@ INCLUDE_DIRS += $(PROJECT_ROOT)/bsl
 INCLUDE_DIRS += $(PROJECT_ROOT)/apl/main
 INCLUDES := $(addprefix -I,$(INCLUDE_DIRS))
 
-FLAG_DEPS := $(wildcard $(PROJECT_ROOT)/toolchain.make) $(wildcard $(PROJECT_ROOT)/out/$(BUILD_VARIANT)/.config)
+FLAG_DEPS := $(wildcard $(PROJECT_ROOT)/toolchain.make) $(wildcard $(PROJECT_ROOT)/build/$(BUILD_VARIANT)/.config)
 
 LOCAL_OBJS :=
 -include $(BUILD_DIR)/osl/panic/src/osl_panic.d

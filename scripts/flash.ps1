@@ -29,7 +29,7 @@ $ErrorActionPreference = 'Stop'
 
 $AppRoot  = Split-Path -Parent $PSScriptRoot
 $RepoRoot = Split-Path -Parent $AppRoot
-$BinDir   = Join-Path $AppRoot "out\$Variant\objects\target\bin"
+$BinDir   = Join-Path $AppRoot "build\$Variant\objects\target\bin"
 $RuntimeBin = Join-Path $BinDir 'runtime.bin'
 $RuntimeElf = Join-Path $BinDir 'runtime.elf'
 $PackScript = Join-Path $RepoRoot 'boot\scripts\pack.ps1'

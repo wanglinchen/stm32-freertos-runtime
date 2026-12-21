@@ -4,14 +4,14 @@
 #   .\scripts\build.ps1 -Variant release
 #   .\scripts\build.ps1 -Slot b         # 链接到 B 槽（0x08080080），产物 runtime-b.bin
 #   .\scripts\build.ps1 -Check          # 只跑分层/生成物一致性检查
-#   .\scripts\build.ps1 -Clean          # 清 out\<variant>\objects
+#   .\scripts\build.ps1 -Clean          # 清 build\<variant>\objects
 #   .\scripts\build.ps1 -Jobs 8
 #
 # 真正的构建规则在 runtime\Makefile + scripts\build\build.py，本脚本只负责
 # 找到 msys 的 make（Windows 侧没有 POSIX sh，Makefile 里的 if/cp 都靠它）并把参数传对。
 #
-# 产物：out\<variant>\objects\target\bin\runtime.elf / runtime.bin      （-Slot a）
-#       out\<variant>\objects\target\bin\runtime-b.elf / runtime-b.bin  （-Slot b）
+# 产物：build\<variant>\objects\target\bin\runtime.elf / runtime.bin      （-Slot a）
+#       build\<variant>\objects\target\bin\runtime-b.elf / runtime-b.bin  （-Slot b）
 param(
     [string]$Variant = 'userdebug',
     [int]$Jobs = 4,
@@ -60,7 +60,7 @@ if (-not $NoGenerate) {
 if ($LASTEXITCODE -ne 0) { throw "构建失败（exit $LASTEXITCODE）" }
 
 $Name = if ($Slot -eq 'b') { 'runtime-b.bin' } else { 'runtime.bin' }
-$Bin = Join-Path $AppRoot "out\$Variant\objects\target\bin\$Name"
+$Bin = Join-Path $AppRoot "build\$Variant\objects\target\bin\$Name"
 if (Test-Path $Bin) {
     Write-Host ("[build] ok -> {0} ({1} bytes)" -f $Bin, (Get-Item $Bin).Length) -ForegroundColor Green
 }

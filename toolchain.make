@@ -15,8 +15,10 @@ PROJECT_ROOT := $(shell cygpath -m "$(PROJECT_ROOT)" 2>/dev/null || echo "$(PROJ
 
 # 构建目录也在这里统一算：必须在 PROJECT_ROOT 归一化**之后**展开，
 # 各目录的 Makefile 只给 PROJECT_ROOT 和 BUILD_VARIANT，不再自己定义 BUILD_DIR。
+# 产物统一落在 runtime/build/<variant>/ 下（与 boot 仓的 boot/build/ 对齐，不再用 out/）。
 BUILD_VARIANT ?= userdebug
-BUILD_DIR  := $(PROJECT_ROOT)/out/$(BUILD_VARIANT)/objects
+BUILD_ROOT := $(PROJECT_ROOT)/build
+BUILD_DIR  := $(BUILD_ROOT)/$(BUILD_VARIANT)/objects
 TARGET_DIR := $(BUILD_DIR)/target
 
 TC_DIR     := $(PROJECT_ROOT)/../tools/build/win_x86_64/bin
@@ -39,8 +41,8 @@ PYTHON_RM := $(PYTHON) -c "import shutil,sys; [shutil.rmtree(p, True) if __impor
 export PATH := /usr/bin:/bin:$(PATH)
 
 # gcc/ar 的临时文件默认落在 %TEMP%，这台机器上 %TEMP% 不可写（建文件被拒）。
-# 统一改到构建目录下，随 out/ 一起被清掉。
-TMP_DIR := $(PROJECT_ROOT)/out/$(BUILD_VARIANT)/tmp
+# 统一改到构建目录下，随 build/ 一起被清掉。
+TMP_DIR := $(BUILD_ROOT)/$(BUILD_VARIANT)/tmp
 export TMP  := $(TMP_DIR)
 export TEMP := $(TMP_DIR)
 

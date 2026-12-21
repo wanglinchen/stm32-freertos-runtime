@@ -16,7 +16,7 @@ BUILD_VARIANT ?= userdebug
 
 # PROJECT_ROOT 归一化、BUILD_DIR/TARGET_DIR、PATH/TMP 统一由 toolchain.make 给出
 include $(PROJECT_ROOT)/toolchain.make
--include $(PROJECT_ROOT)/out/$(BUILD_VARIANT)/.config
+-include $(PROJECT_ROOT)/build/$(BUILD_VARIANT)/.config
 
 # 组件顺序 = 归档顺序 = 链接顺序。空组件（fml）等有源文件再加进来。
 COMPONENTS := hal osl bsl apl

@@ -49,7 +49,7 @@ stm32f429/
 │   └── flash/                  #   <平台>/openocd（OpenOCD）+ <平台>/STM32CubeProgrammer（本地）
 ├── workspace/                  # VS Code 工作区（*.code-workspace）
 ├── .skills/                    # Agent 规格与维护真源（工程规格/架构缺陷/文档维护/SKILL）
-├── out/                        # 本地产物，整目录不入库
+├── build/                        # 本地产物，整目录不入库
 │   ├── userdebug/  user/       #   .config、objects/、release/<时间戳>/
 │   └── dts/  logs/  tests/  tmp/
 ├── Kconfig                     # 根入口（update 生成，入库）
@@ -72,13 +72,13 @@ stm32f429/
 | `tool/debug/` | 调试工具：`gdb-dashboard.py`（单文件 GDB 界面插件，入库）、`requirements.txt`（pyOCD 0.46.1 依赖，锁版本）、`pyenv/`（本地 venv，`.gitignore` 忽略）；用法见 `tool/debug/README.md` | 混合 |
 | `tool/test/` | host 侧测试/分析依赖：`requirements.txt`（pytest 9.2.0、puncover 0.8.0 及传递依赖，锁版本）+ `pyenv/`（本地 venv，`.gitignore` 忽略） | 混合 |
 | `workspace/` `.skills/` | VS Code 工作区；Agent 规格与维护文档 | 入库 |
-| `out/` | 编译对象、镜像、DTB、日志、临时文件、host 测试报告 | **不入库**（`.gitignore` 忽略整目录） |
+| `build/` | 编译对象、镜像、DTB、日志、临时文件、host 测试报告 | **不入库**（`.gitignore` 忽略整目录） |
 | `Kconfig` `Makefile` `toolchain.make` | 根构建入口与工具链配置，由 `update` 生成 | 入库（生成物也提交，便于直接 `make`） |
 
 ### 源与生成物的边界
 
 - **源**：四层栈与 `osl` 的 `src/`、`inc/`，`project/config/`、`project/dts/*.dtsi`、`scripts/`、`docs/hardware/pinmap/*.xlsx`。
-- **生成物**：`project/dts/*.dtsi` 由 xlsx 生成但**入库**，作为可 diff 的源；`out/dts/`、`out/<档位>/` 是构建中间产物；`release/` 按发版流程归档入库。
+- **生成物**：`project/dts/*.dtsi` 由 xlsx 生成但**入库**，作为可 diff 的源；`out/dts/`、`build/<档位>/` 是构建中间产物；`release/` 按发版流程归档入库。
 - 顶层不再有 `build/`、`tests/`；CI workflow 已于 2026-11-29 删除，`.github/` 无跟踪内容。
 
 ## 读者文档（`docs/design/`）
