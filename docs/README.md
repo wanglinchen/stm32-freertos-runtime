@@ -52,7 +52,7 @@ make                             # 配置 -> 各组件归档 lib<comp>.a -> DTB 
   `xPortSysTickHandler`。因此 `HAL_Delay()` 不可用，延时一律 `osl_delay_ms()`。
 - **浮点 ABI**：全工程 `-mfpu=fpv4-sp-d16 -mfloat-abi=hard`，与 CM4F 端口一致；混软浮点在首次任务切换进 UsageFault。
 - 升级包格式由 boot 仓库定义。**`scripts/flash.ps1` 已经封好整条链**，默认 `-Mode upgrade`
-  会先调 `..\boot\scripts\boot.py pack` 打包（128 B 头 + payload），再写 staging 区：
+  会先调 `..\boot\scripts\pack.py` 打包（128 B 头 + payload），再写 staging 区：
 
   ```powershell
   .\scripts\flash.ps1                  # 打包 -> 写 staging（0x080E0000）-> 按 RESET 由 boot 安装
