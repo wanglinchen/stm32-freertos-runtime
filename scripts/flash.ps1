@@ -17,7 +17,7 @@
 #   staging 0x080E0000 扇区 11  128 KB（待安装的升级包）
 #
 # 注意：这里**不**整片擦除（那会把 boot 一起擦掉），只动 app / staging 扇区。
-# 重烧 boot 请用 ..\boot\scripts\flash.ps1。
+# 重烧 boot 请用 ..\boot\scripts\boot.py flash（boot 仓的 Python 脚本）。
 param(
     [ValidateSet('upgrade', 'install', 'elf')][string]$Mode = 'upgrade',
     [string]$Variant = 'userdebug',
@@ -32,7 +32,8 @@ $RepoRoot = Split-Path -Parent $AppRoot
 $BinDir   = Join-Path $AppRoot "build\$Variant\objects\target\bin"
 $RuntimeBin = Join-Path $BinDir 'runtime.bin'
 $RuntimeElf = Join-Path $BinDir 'runtime.elf'
-$PackScript = Join-Path $RepoRoot 'boot\scripts\pack.ps1'
+$BootPy  = Join-Path $RepoRoot 'boot\scripts\boot.py'
+$Python  = (Get-Command python -ErrorAction SilentlyContinue).Source
 
 $AppBase     = '0x08020000'   # 带头镜像 -> A 槽起点（头 128 B + payload）
 $StagingBase = '0x080E0000'   # 带头镜像 -> staging 区起点
@@ -49,9 +50,10 @@ if (-not (Test-Path $RuntimeBin)) { throw "找不到 $RuntimeBin" }
 $Image = $null
 if ($Mode -in @('upgrade', 'install')) {
     if (-not $UpdateBin) { $UpdateBin = Join-Path $BinDir 'update.bin' }
-    if (-not (Test-Path $PackScript)) { throw "找不到打包脚本 $PackScript（boot 仓库缺失？）" }
+    if (-not (Test-Path $BootPy)) { throw "找不到打包脚本 $BootPy（boot 仓库缺失？）" }
+    if (-not $Python) { throw "找不到 python：boot.py 需要 Python 3" }
     Write-Host "[flash] 打包: $RuntimeBin -> $UpdateBin" -ForegroundColor Cyan
-    & $PackScript -Bin $RuntimeBin -Out $UpdateBin
+    & $Python $BootPy pack -b $RuntimeBin -o $UpdateBin
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $UpdateBin)) { throw '打包失败' }
     $Image = $UpdateBin
 }
